@@ -1,0 +1,72 @@
+# Fabrique optimiseur.tiktok-installation.exe avec le FFmpeg officiel, l'essaie, puis le met dans « Releases ».
+name: Installateur
+
+on:
+  push:
+    branches: [main, essai]
+    paths: ["source/**", ".github/workflows/installateur.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installateur-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FFMPEG: "8.1.2"
+  FFMPEG_SHA256: db580001caa24ac104c8cb856cd113a87b0a443f7bdf47d8c12b1d740584a2ec
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Récupérer FFmpeg
+        shell: pwsh
+        run: |
+          $nom = "ffmpeg-$env:FFMPEG-essentials_build"
+          curl.exe -sSfL --retry 3 -o ffmpeg.zip "https://github.com/GyanD/codexffmpeg/releases/download/$env:FFMPEG/$nom.zip"
+          if ((Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash -ne $env:FFMPEG_SHA256) { Write-Host "::error::FFmpeg : empreinte inattendue"; exit 1 }
+          7z x ffmpeg.zip -offmpeg-officiel | Out-Null
+          Move-Item "ffmpeg-officiel\$nom\bin" ff; Move-Item "ffmpeg-officiel\$nom\LICENSE" ff\LICENSE
+
+      - name: Fabriquer l'installateur
+        shell: powershell
+        run: ./source/installateur.ps1 -ffmpeg "$PWD\ff\ffmpeg.exe" -licence "$PWD\ff\LICENSE" -out "$PWD\optimiseur.tiktok-installation.exe"
+
+      - name: Essayer installation, conversions et désinstallation
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: set -o pipefail; python source/essais.py optimiseur.tiktok-installation.exe ff | tee essais.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installateur
+          path: optimiseur.tiktok-installation.exe
+          if-no-files-found: error
+
+  publier:
+    needs: windows
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installateur
+      - name: Publier dans Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Le numéro vient de Version dans source/Installation.cs. Une version déjà publiée n'est jamais remplacée.
+          V=$(grep -oP 'Version = "\K[0-9.]+' source/Installation.cs); F=optimiseur.tiktok-installation.exe
+          if gh release view "v$V" > /dev/null 2>&1; then echo "::notice::v$V existe déjà : change Version pour publier."; exit 0; fi
+          printf '%s\n' "Télécharge **$F** ci-dessous et ouvre-le." "" "Empreinte SHA-256 : \`$(sha256sum $F | cut -d' ' -f1)\`" "" "Contient [FFmpeg $FFMPEG](https://github.com/GyanD/codexffmpeg/releases/tag/$FFMPEG), sous licence GPL v3 ([code source](https://github.com/FFmpeg/FFmpeg/tree/n$FFMPEG))." > notes.md
+          gh release create "v$V" "$F" --target "$GITHUB_SHA" --title "optimiseur.tiktok $V" --notes-file notes.md --latest

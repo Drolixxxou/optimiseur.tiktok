@@ -1,0 +1,13 @@
+# Aucune vidéo personnelle dans le dépôt
+*.mp4
+*.mov
+*.MOV
+*.mkv
+*.avi
+*.webm
+*.partiel
+*.log
+*.zip
+# Fabriqués par GitHub : voir Releases
+*.exe
+outils/
